@@ -6,7 +6,7 @@ import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio } from "@/lib/media-size";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { imageToDataUrl } from "@/services/image-storage";
-import { boolConfig, buildApiUrl, HOSTED_SEEDANCE_MODEL, modelOptionName, resolveModelRequestConfig, resolveModelScript, withLocalProxy, type AiConfig } from "@/stores/use-config-store";
+import { boolConfig, buildApiUrl, HOSTED_MINIMAX_MODEL, HOSTED_SEEDANCE_MODEL, modelOptionName, resolveModelRequestConfig, resolveModelScript, withLocalProxy, type AiConfig } from "@/stores/use-config-store";
 import { runModelPlugin } from "./model-plugin";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -19,7 +19,8 @@ type VideoMediaOptions = RequestOptions & { videos?: ReferenceVideo[]; audios?: 
 const apiText = (key: string, options?: Record<string, unknown>) => i18n.t(`apiErrors.${key}`, options);
 
 export type VideoGenerationResult = { blob?: Blob; url?: string; mimeType?: string };
-export type VideoGenerationTask = { id: string; provider: "openai" | "gemini" | "plugin" | "seedance"; model: string };
+type HostedVideoProvider = "seedance" | "minimax-h3";
+export type VideoGenerationTask = { id: string; provider: "openai" | "gemini" | "plugin" | HostedVideoProvider; model: string };
 type GeminiInlineData = { bytesBase64Encoded: string; mimeType: string };
 type GeminiVideoOperation = {
     name?: string;
@@ -54,9 +55,13 @@ export async function waitForVideoGenerationTask(config: AiConfig, task: VideoGe
         if (state.status === "completed") return state.result;
         if (state.status === "failed") throw videoTaskFailed(state.error);
         if (attempt === 119) throw new Error(apiText("videoTimeout", { provider: "" }));
-        await delay(2500, options?.signal);
+        await delay(videoTaskPollInterval(task), options?.signal);
     }
     throw new Error(apiText("videoTimeout", { provider: "" }));
+}
+
+export function videoTaskPollInterval(task: VideoGenerationTask) {
+    return task.provider === "minimax-h3" ? 10000 : 2500;
 }
 
 export function isVideoTaskFailed(error: unknown) {
@@ -71,16 +76,17 @@ function videoTaskFailed(message: string) {
 
 export async function createVideoGenerationTask(config: AiConfig, prompt: string, references: ReferenceImage[] = [], options?: VideoMediaOptions): Promise<VideoGenerationTask> {
     const selectedModel = (config.model || config.videoModel).trim();
-    if (selectedModel === HOSTED_SEEDANCE_MODEL) {
+    if (selectedModel === HOSTED_SEEDANCE_MODEL || selectedModel === HOSTED_MINIMAX_MODEL) {
         if (references.length || options?.videos?.length || options?.audios?.length) {
-            throw new Error("Seedance 2.5 服务端版目前支持文生视频，请移除参考素材。");
+            throw new Error(`${selectedModel}目前支持文生视频，请移除参考素材。`);
         }
-        const task = await hostedSeedanceRequest<{ id: string }>("", {
+        const provider = selectedModel === HOSTED_MINIMAX_MODEL ? "minimax-h3" : "seedance";
+        const task = await hostedVideoRequest<{ id: string }>(provider, "", {
             method: "POST",
-            body: JSON.stringify({ prompt }),
+            body: JSON.stringify({ prompt, ratio: videoAspectRatio(config.size) }),
             signal: options?.signal,
         });
-        return { id: task.id, provider: "seedance", model: selectedModel };
+        return { id: task.id, provider, model: selectedModel };
     }
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const script = resolveModelScript(config, selectedModel);
@@ -91,8 +97,8 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
 }
 
 export async function pollVideoGenerationTask(config: AiConfig, task: VideoGenerationTask, options?: RequestOptions): Promise<VideoGenerationTaskState> {
-    if (task.provider === "seedance") {
-        return hostedSeedanceRequest(`?id=${encodeURIComponent(task.id)}`, { signal: options?.signal });
+    if (task.provider === "seedance" || task.provider === "minimax-h3") {
+        return hostedVideoRequest(task.provider, `?id=${encodeURIComponent(task.id)}`, { signal: options?.signal });
     }
     if (task.provider === "plugin") {
         const result = pluginVideoResults.get(task.id);
@@ -104,16 +110,16 @@ export async function pollVideoGenerationTask(config: AiConfig, task: VideoGener
     return pollOpenAIVideoTask(requestConfig, task, options);
 }
 
-async function hostedSeedanceRequest<T>(query: string, options: RequestInit): Promise<T> {
-    const response = await fetch(`/api/seedance${query}`, {
+async function hostedVideoRequest<T>(provider: HostedVideoProvider, query: string, options: RequestInit): Promise<T> {
+    const response = await fetch(`/api/${provider}${query}`, {
         ...options,
-        headers: { "X-Canvas-Request": "seedance", "Content-Type": "application/json" },
+        headers: { "X-Canvas-Request": provider, "Content-Type": "application/json" },
     });
     if (!response.headers.get("content-type")?.includes("application/json")) {
-        throw new Error("Seedance 服务端接口不可用，请在 Vercel 部署中使用。");
+        throw new Error("视频服务端接口不可用，请在 Vercel 部署中使用。");
     }
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Seedance 请求失败。");
+    if (!response.ok) throw new Error(data.error || "视频生成请求失败。");
     return data;
 }
 
