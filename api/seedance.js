@@ -1,0 +1,65 @@
+import authenticate from "../middleware.js";
+
+export default async function handler(req, res) {
+    res.setHeader("Cache-Control", "no-store");
+    const auth = await authenticate(new Request("https://canvas.invalid", {
+        headers: { authorization: req.headers.authorization || "" },
+    }));
+    if (auth.headers.get("x-middleware-next") !== "1") {
+        return res.status(auth.status).json({ error: await auth.text() });
+    }
+    if (req.headers["x-canvas-request"] !== "seedance") {
+        return res.status(403).json({ error: "请从画布提交视频任务。" });
+    }
+
+    const { ARK_API_KEY: key, ARK_SEEDANCE_MODEL: model, ARK_API_MODE: mode } = process.env;
+    if (!key || !model) return res.status(503).json({ error: "服务端尚未配置 Seedance 2.5。" });
+    const base = mode === "plan"
+        ? "https://ark.cn-beijing.volces.com/api/plan/v3"
+        : "https://ark.cn-beijing.volces.com/api/v3";
+    const path = `${base}/contents/generations/tasks`;
+    const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+    try {
+        if (req.method === "POST") {
+            const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+            if (!prompt || prompt.length > 4000) {
+                return res.status(400).json({ error: "请输入 1 至 4000 字符的提示词。" });
+            }
+            const response = await fetch(path, {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ model, content: [{ type: "text", text: prompt }], duration: 5, resolution: "720p" }),
+                signal: AbortSignal.timeout(15000),
+            });
+            const task = await response.json();
+            if (!response.ok || typeof task.id !== "string") return upstreamError(res, response);
+            return res.status(200).json({ id: task.id });
+        }
+
+        if (req.method === "GET") {
+            const id = req.query.id;
+            if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+                return res.status(400).json({ error: "任务 ID 无效。" });
+            }
+            const response = await fetch(`${path}/${id}`, { headers, signal: AbortSignal.timeout(15000) });
+            const task = await response.json();
+            if (!response.ok) return upstreamError(res, response);
+            if (task.status === "queued" || task.status === "running") return res.status(200).json({ status: "pending" });
+            if (task.status === "succeeded" && task.content?.video_url?.startsWith("https://")) {
+                return res.status(200).json({ status: "completed", result: { url: task.content.video_url, mimeType: "video/mp4" } });
+            }
+            return res.status(200).json({ status: "failed", error: `Seedance 任务未生成视频（${task.error?.code || task.status || "未知状态"}）。` });
+        }
+
+        res.setHeader("Allow", "GET, POST");
+        return res.status(405).json({ error: "请求方法不受支持。" });
+    } catch {
+        return res.status(502).json({ error: "无法连接火山方舟或读取响应，请稍后重试。" });
+    }
+}
+
+function upstreamError(res, response) {
+    return res.status(response.status === 429 ? 429 : 502).json({
+        error: `火山方舟请求失败（HTTP ${response.status}），请检查模型权限、API 模式和额度。`,
+    });
+}
