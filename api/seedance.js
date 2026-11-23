@@ -12,8 +12,8 @@ export default async function handler(req, res) {
         return res.status(403).json({ error: "请从画布提交视频任务。" });
     }
 
-    const { ARK_API_KEY: key, ARK_SEEDANCE_MODEL: model, ARK_API_MODE: mode } = process.env;
-    if (!key || !model) return res.status(503).json({ error: "服务端尚未配置 Seedance 2.5。" });
+    const { ARK_API_KEY: key, ARK_API_MODE: mode } = process.env;
+    if (!key) return res.status(503).json({ error: "服务端尚未配置火山方舟 API Key。" });
     const base = mode === "plan"
         ? "https://ark.cn-beijing.volces.com/api/plan/v3"
         : "https://ark.cn-beijing.volces.com/api/v3";
@@ -21,6 +21,12 @@ export default async function handler(req, res) {
     const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
     try {
         if (req.method === "POST") {
+            const version = req.body?.version ?? "2.5";
+            if (version !== "2.0" && version !== "2.5") {
+                return res.status(400).json({ error: "不支持的 Seedance 版本。" });
+            }
+            const model = (version === "2.0" ? process.env.ARK_SEEDANCE_20_MODEL : process.env.ARK_SEEDANCE_MODEL)?.trim();
+            if (!model) return res.status(503).json({ error: `服务端尚未配置 Seedance ${version} 模型。` });
             const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
             if (!prompt || prompt.length > 4000) {
                 return res.status(400).json({ error: "请输入 1 至 4000 字符的提示词。" });

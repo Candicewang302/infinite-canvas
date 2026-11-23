@@ -198,12 +198,18 @@ export function resolveModelForCapability(config: AiConfig, currentModel: string
 }
 
 export const HOSTED_SEEDANCE_MODEL = "Seedance 2.5（服务端）";
+export const HOSTED_SEEDANCE_20_MODEL = "Seedance 2.0（服务端）";
 export const HOSTED_MINIMAX_MODEL = "MiniMax H3（国内站）";
+const hostedVideoModels = [HOSTED_SEEDANCE_MODEL, HOSTED_SEEDANCE_20_MODEL, HOSTED_MINIMAX_MODEL];
+
+export function isHostedVideoModel(model: string) {
+    return hostedVideoModels.includes(model);
+}
 
 export function selectableModelsByCapability(config: AiConfig, capability?: ModelCapability) {
     if (!capability) return config.models;
     const models = config.channels.flatMap((channel) => channel.models.filter((model) => model.capability === capability).map((model) => encodeChannelModel(channel.id, model.name)));
-    return capability === "video" ? [...models, HOSTED_SEEDANCE_MODEL, HOSTED_MINIMAX_MODEL] : models;
+    return capability === "video" ? [...models, ...hostedVideoModels] : models;
 }
 
 /** The user script (if any) attached to a model; empty string means use the system default call. */
@@ -212,7 +218,7 @@ export function resolveModelScript(config: AiConfig, value: string) {
 }
 
 function isAiConfigReady(config: AiConfig, model: string) {
-    if (model === HOSTED_SEEDANCE_MODEL || model === HOSTED_MINIMAX_MODEL) return true;
+    if (isHostedVideoModel(model)) return true;
     const match = findChannelModel(config, model);
     return Boolean(match && match.channel.baseUrl.trim() && match.channel.apiKey.trim());
 }

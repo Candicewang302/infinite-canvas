@@ -6,7 +6,7 @@ import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio } from "@/lib/media-size";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { imageToDataUrl } from "@/services/image-storage";
-import { boolConfig, buildApiUrl, HOSTED_MINIMAX_MODEL, HOSTED_SEEDANCE_MODEL, modelOptionName, resolveModelRequestConfig, resolveModelScript, withLocalProxy, type AiConfig } from "@/stores/use-config-store";
+import { boolConfig, buildApiUrl, HOSTED_MINIMAX_MODEL, HOSTED_SEEDANCE_20_MODEL, isHostedVideoModel, modelOptionName, resolveModelRequestConfig, resolveModelScript, withLocalProxy, type AiConfig } from "@/stores/use-config-store";
 import { runModelPlugin } from "./model-plugin";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -76,14 +76,16 @@ function videoTaskFailed(message: string) {
 
 export async function createVideoGenerationTask(config: AiConfig, prompt: string, references: ReferenceImage[] = [], options?: VideoMediaOptions): Promise<VideoGenerationTask> {
     const selectedModel = (config.model || config.videoModel).trim();
-    if (selectedModel === HOSTED_SEEDANCE_MODEL || selectedModel === HOSTED_MINIMAX_MODEL) {
+    if (isHostedVideoModel(selectedModel)) {
         if (references.length || options?.videos?.length || options?.audios?.length) {
             throw new Error(`${selectedModel}目前支持文生视频，请移除参考素材。`);
         }
         const provider = selectedModel === HOSTED_MINIMAX_MODEL ? "minimax-h3" : "seedance";
         const task = await hostedVideoRequest<{ id: string }>(provider, "", {
             method: "POST",
-            body: JSON.stringify({ prompt, ratio: videoAspectRatio(config.size) }),
+            body: JSON.stringify(provider === "seedance"
+                ? { prompt, version: selectedModel === HOSTED_SEEDANCE_20_MODEL ? "2.0" : "2.5" }
+                : { prompt, ratio: videoAspectRatio(config.size) }),
             signal: options?.signal,
         });
         return { id: task.id, provider, model: selectedModel };
