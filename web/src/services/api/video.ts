@@ -77,15 +77,22 @@ function videoTaskFailed(message: string) {
 export async function createVideoGenerationTask(config: AiConfig, prompt: string, references: ReferenceImage[] = [], options?: VideoMediaOptions): Promise<VideoGenerationTask> {
     const selectedModel = (config.model || config.videoModel).trim();
     if (isHostedVideoModel(selectedModel)) {
-        if (references.length || options?.videos?.length || options?.audios?.length) {
+        const provider = selectedModel === HOSTED_MINIMAX_MODEL ? "minimax-h3" : "seedance";
+        if (provider === "seedance" && (references.length || options?.videos?.length || options?.audios?.length)) {
             throw new Error(`${selectedModel}目前支持文生视频，请移除参考素材。`);
         }
-        const provider = selectedModel === HOSTED_MINIMAX_MODEL ? "minimax-h3" : "seedance";
+        if (provider === "minimax-h3" && (references.length > 1 || options?.videos?.length || options?.audios?.length)) {
+            throw new Error("MiniMax H3 图生视频支持一张首帧图，请移除多余素材。");
+        }
+        const firstFrame = provider === "minimax-h3" && references[0] ? await imageToDataUrl(references[0]) : undefined;
+        if (firstFrame !== undefined && (!/^data:image\/(?:jpeg|png);base64,/.test(firstFrame) || firstFrame.length > 4 * 1024 * 1024 + 32)) {
+            throw new Error("H3 首帧请使用不超过 3 MB 的 JPG 或 PNG 图片。");
+        }
         const task = await hostedVideoRequest<{ id: string }>(provider, "", {
             method: "POST",
             body: JSON.stringify(provider === "seedance"
                 ? { prompt, version: selectedModel === HOSTED_SEEDANCE_20_MODEL ? "2.0" : "2.5" }
-                : { prompt, ratio: videoAspectRatio(config.size) }),
+                : { prompt, ratio: videoAspectRatio(config.size), firstFrame }),
             signal: options?.signal,
         });
         return { id: task.id, provider, model: selectedModel };

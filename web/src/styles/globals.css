@@ -607,3 +607,24 @@
     border-radius: 0.6rem;
     font-size: 0.75rem;
 }
+.dark {
+    color-scheme: dark;
+    --background: hsl(222.2 47.4% 11.2%);
+    --foreground: hsl(210 40% 98%);
+    --card: hsl(222.2 47.4% 13.5%);
+    --card-foreground: var(--foreground);
+    --muted: hsl(217.2 32.6% 20%);
+    --muted-foreground: hsl(215 20.2% 70%);
+    --accent: hsl(217.2 32.6% 23%);
+    --accent-foreground: var(--foreground);
+    --border: hsl(217.2 32.6% 26%);
+
+    --popover: var(--card);
+    --secondary: var(--muted);
+    --input: var(--border);
+    --sidebar: var(--card);
+    --color-stone-700: var(--color-slate-700);
+    --color-stone-800: var(--color-slate-800);
+    --color-stone-900: var(--color-slate-900);
+    --color-stone-950: #0f172a;
+}

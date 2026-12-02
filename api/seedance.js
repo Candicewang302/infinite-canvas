@@ -1,5 +1,7 @@
 import authenticate from "../middleware.js";
 
+const referenceLimits = { image: 30, video: 10, audio: 10 };
+
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     const auth = await authenticate(new Request("https://canvas.invalid", {
@@ -31,10 +33,35 @@ export default async function handler(req, res) {
             if (!prompt || prompt.length > 4000) {
                 return res.status(400).json({ error: "请输入 1 至 4000 字符的提示词。" });
             }
+            const references = req.body?.references ?? [];
+            if (!Array.isArray(references)) {
+                return res.status(400).json({ error: "参考素材必须是数组。" });
+            }
+            if (version === "2.0" && references.length) {
+                return res.status(400).json({ error: "当前接入的 Seedance 2.0 仅支持文生视频。" });
+            }
+            const content = [{ type: "text", text: prompt }];
+            const counts = { image: 0, video: 0, audio: 0 };
+            const allowedOrigin = process.env.ARK_REFERENCE_MEDIA_ORIGIN?.trim();
+            for (const reference of references) {
+                const kind = reference?.type;
+                if (kind !== "image" && kind !== "video" && kind !== "audio") {
+                    return res.status(400).json({ error: "参考素材类型必须是 image、video 或 audio。" });
+                }
+                if (++counts[kind] > referenceLimits[kind]) {
+                    return res.status(400).json({ error: `参考素材类型 ${kind} 最多可提交 ${referenceLimits[kind]} 个。` });
+                }
+                const url = reference.url;
+                if (!isReferenceUrlAllowed(url, allowedOrigin)) {
+                    return res.status(400).json({ error: "参考素材必须使用方舟素材 ID，或已配置存储域名下的 HTTPS 地址。" });
+                }
+                const type = `${kind}_url`;
+                content.push({ type, [type]: { url }, role: `reference_${kind}` });
+            }
             const response = await fetch(path, {
                 method: "POST",
                 headers,
-                body: JSON.stringify({ model, content: [{ type: "text", text: prompt }], duration: 5, resolution: "720p" }),
+                body: JSON.stringify({ model, content, duration: 5, resolution: "720p" }),
                 signal: AbortSignal.timeout(15000),
             });
             const task = await response.json();
@@ -61,6 +88,18 @@ export default async function handler(req, res) {
         return res.status(405).json({ error: "请求方法不受支持。" });
     } catch {
         return res.status(502).json({ error: "无法连接火山方舟或读取响应，请稍后重试。" });
+    }
+}
+
+function isReferenceUrlAllowed(value, allowedOrigin) {
+    if (typeof value !== "string" || value.length > 4096) return false;
+    if (/^asset:\/\/[a-zA-Z0-9_-]+$/.test(value)) return true;
+    if (!allowedOrigin) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && url.origin === allowedOrigin && !url.username && !url.password && !url.hash;
+    } catch {
+        return false;
     }
 }
 

@@ -1,6 +1,10 @@
-import { FileText, ImagePlus, Images, Maximize2, Settings2, Video } from "lucide-react";
+import { AudioLines, BookOpen, FileText, ImagePlus, Images, Maximize2, Settings2, Video } from "lucide-react";
 
 export const navigationTools = [
+    {
+        slug: "novel",
+        icon: BookOpen,
+    },
     {
         slug: "canvas",
         icon: Maximize2,
@@ -12,6 +16,10 @@ export const navigationTools = [
     {
         slug: "video",
         icon: Video,
+    },
+    {
+        slug: "voice",
+        icon: AudioLines,
     },
     {
         slug: "prompts",

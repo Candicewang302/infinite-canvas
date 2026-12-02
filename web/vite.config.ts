@@ -39,6 +39,14 @@ function localPluginsManifest(): Plugin {
 }
 
 export default defineConfig({
+    server: {
+        proxy: {
+            "/api/local-rvc": {
+                target: "http://127.0.0.1:7866",
+                rewrite: (path) => path.replace(/^\/api\/local-rvc/, ""),
+            },
+        },
+    },
     base: process.env.VITE_BASE || "/",
     plugins: [react(), localPluginsManifest()],
     resolve: {

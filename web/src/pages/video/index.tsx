@@ -1,3 +1,4 @@
+import { VoiceDubbing } from "./voice-dubbing";
 import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, LoaderCircle, Plus, SlidersHorizontal, Sparkles, Trash2, Upload, VideoIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Tag, Typography } from "antd";
@@ -18,9 +19,10 @@ import { resolveImageUrl, ensureImagePreview, getImagePreviewRevision, previewUr
 import { createVideoGenerationTask, pollVideoGenerationTask, storeGeneratedVideo, videoTaskPollInterval, type VideoGenerationTask } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useWorkbenchAgentStore } from "@/stores/use-workbench-agent-store";
-import { boolConfig, modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { boolConfig, HOSTED_MINIMAX_MODEL, HOSTED_SEEDANCE_MODEL, isHostedVideoModel, modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { ReferenceImage } from "@/types/image";
+import type { ReferenceVideo } from "@/types/media";
 import i18n from "@/i18n";
 
 type GeneratedVideo = {
@@ -66,12 +68,16 @@ type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => 
 
 const LOG_STORE_KEY = "infinite-canvas:video_generation_logs";
 const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
+const SEEDANCE_REFERENCE_LIMITS = { image: 30, video: 10, audio: 10 };
 
 export default function VideoPage() {
     const { message } = App.useApp();
     const { t } = useTranslation();
     useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const videoInputRef = useRef<HTMLInputElement>(null);
+    const audioInputRef = useRef<HTMLInputElement>(null);
+    const mediaUrls = useRef(new Set<string>());
     const dragDepthRef = useRef(0);
     const activeLogIdsRef = useRef<Set<string>>(new Set());
     const config = useConfigStore((state) => state.config);
@@ -82,6 +88,7 @@ export default function VideoPage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
+    const [mediaReferences, setMediaReferences] = useState<ReferenceVideo[]>([]);
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [running, setRunning] = useState(false);
@@ -103,6 +110,11 @@ export default function VideoPage() {
     const agentTaskIdRef = useRef<string | undefined>(undefined);
 
     const model = effectiveConfig.videoModel || effectiveConfig.model;
+    const seedanceComposer = model === HOSTED_SEEDANCE_MODEL;
+    const minimaxFirstFrame = model === HOSTED_MINIMAX_MODEL;
+    const imageReferenceLimit = minimaxFirstFrame ? 1 : seedanceComposer ? SEEDANCE_REFERENCE_LIMITS.image : 7;
+    const videoReferenceCount = mediaReferences.filter((item) => item.type.startsWith("video/")).length;
+    const audioReferenceCount = mediaReferences.length - videoReferenceCount;
     const canGenerate = Boolean(prompt.trim());
 
     useEffect(() => {
@@ -115,18 +127,56 @@ export default function VideoPage() {
         void refreshLogs();
     }, []);
 
+    useEffect(() => {
+        const urls = mediaUrls.current;
+        return () => {
+            urls.forEach((url) => URL.revokeObjectURL(url));
+            urls.clear();
+        };
+    }, []);
+
+    const addMediaReferences = (files: FileList | null, kind: "video" | "audio") => {
+        const selected = Array.from(files || []);
+        const supported = selected.filter((file) => file.type.startsWith(`${kind}/`) && file.size > 0);
+        if (supported.length !== selected.length) message.warning(t("videoWorkbench.unsupportedMedia"));
+        const count = kind === "video" ? videoReferenceCount : audioReferenceCount;
+        const available = seedanceComposer ? Math.max(0, SEEDANCE_REFERENCE_LIMITS[kind] - count) : supported.length;
+        if (supported.length > available) message.warning(t("videoWorkbench.referenceLimit", { count: SEEDANCE_REFERENCE_LIMITS[kind] }));
+        const added = supported.slice(0, available).map((file) => {
+            const url = URL.createObjectURL(file);
+            mediaUrls.current.add(url);
+            return { id: nanoid(), name: file.name, type: file.type, url };
+        });
+        setMediaReferences((current) => [...current, ...added]);
+    };
+
+    const removeMediaReference = (item: ReferenceVideo) => {
+        URL.revokeObjectURL(item.url);
+        mediaUrls.current.delete(item.url);
+        setMediaReferences((current) => current.filter((reference) => reference.id !== item.id));
+    };
+
+    const clearMediaReferences = () => {
+        mediaUrls.current.forEach((url) => URL.revokeObjectURL(url));
+        mediaUrls.current.clear();
+        setMediaReferences([]);
+    };
+
     const addReferences = async (files?: FileList | null) => {
         const selectedFiles = Array.from(files || []);
         const unsupported = selectedFiles.filter((file) => !file.type.startsWith("image/"));
         if (unsupported.length) message.warning(t("videoWorkbench.unsupportedFiles"));
-        const imageFiles = selectedFiles.filter((file) => file.type.startsWith("image/")).slice(0, 7 - references.length);
+        const images = selectedFiles.filter((file) => file.type.startsWith("image/"));
+        const available = Math.max(0, imageReferenceLimit - references.length);
+        if (seedanceComposer && images.length > available) message.warning(t("videoWorkbench.referenceLimit", { count: imageReferenceLimit }));
+        const imageFiles = images.slice(0, available);
         const nextReferences = await Promise.all(
             imageFiles.map(async (file) => {
                 const image = await uploadImage(file);
                 return { id: nanoid(), name: file.name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
             }),
         );
-        setReferences((value) => [...value, ...nextReferences].slice(0, 7));
+        setReferences((value) => [...value, ...nextReferences].slice(0, Math.max(value.length, imageReferenceLimit)));
     };
 
     const handleReferenceDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -157,12 +207,12 @@ export default function VideoPage() {
                 return;
             }
             const nextReferences = await Promise.all(
-                blobs.slice(0, 7 - references.length).map(async (blob, index) => {
+                blobs.slice(0, Math.max(0, imageReferenceLimit - references.length)).map(async (blob, index) => {
                     const image = await uploadImage(blob);
                     return { id: nanoid(), name: `clipboard-${index + 1}.png`, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
                 }),
             );
-            setReferences((value) => [...value, ...nextReferences].slice(0, 7));
+            setReferences((value) => [...value, ...nextReferences].slice(0, Math.max(value.length, imageReferenceLimit)));
             message.success(t("videoWorkbench.clipboardAdded", { count: nextReferences.length }));
         } catch {
             message.error(t("videoWorkbench.clipboardEmpty"));
@@ -184,7 +234,10 @@ export default function VideoPage() {
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
         try {
-            const task = await createVideoGenerationTask(snapshot.config, snapshot.text, snapshot.references);
+            const task = await createVideoGenerationTask(snapshot.config, snapshot.text, snapshot.references, {
+                videos: snapshot.media.filter((item) => item.type.startsWith("video/")),
+                audios: snapshot.media.filter((item) => item.type.startsWith("audio/")),
+            });
             const log = buildLog({ prompt: snapshot.text, model, config: snapshot.config, references: snapshot.references, durationMs: 0, status: "pending", task });
             await saveLog(log, false);
             void pollGenerationLog(log, snapshot.config, agentTaskId);
@@ -231,7 +284,7 @@ export default function VideoPage() {
             openConfigDialog(true);
             return null;
         }
-        return { text, config: buildVideoConfig(effectiveConfig, model), references: [...references] };
+        return { text, config: buildVideoConfig(effectiveConfig, model), references: [...references], media: [...mediaReferences] };
     };
 
     const retryResult = () => {
@@ -260,7 +313,7 @@ export default function VideoPage() {
             setPrompt(payload.content);
         } else if (payload.kind === "image") {
             const stored = await uploadImage(payload.dataUrl);
-            setReferences((value) => [...value, { id: nanoid(), name: payload.title, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey }].slice(0, 7));
+            setReferences((value) => [...value, { id: nanoid(), name: payload.title, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey }].slice(0, Math.max(value.length, imageReferenceLimit)));
         }
         setAssetPickerOpen(false);
     };
@@ -268,6 +321,7 @@ export default function VideoPage() {
     const createSession = () => {
         setPrompt("");
         setReferences([]);
+        clearMediaReferences();
         setResults([]);
         setElapsedMs(0);
         setStartedAt(0);
@@ -359,6 +413,7 @@ export default function VideoPage() {
         setLogsOpen(false);
         setPrompt(log.prompt);
         setReferences(log.references || []);
+        clearMediaReferences();
         if (log.config.videoModel || log.model) updateConfig("videoModel", log.config.videoModel || log.model);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.vquality) updateConfig("vquality", log.config.vquality);
@@ -369,6 +424,20 @@ export default function VideoPage() {
         setResults(log.status === "pending" ? [{ id: log.id, status: "pending" }] : log.video ? [{ id: log.video.id, status: "success", video: log.video }] : [{ id: log.id, status: "failed", error: log.error || t("workbench.generationFailed") }]);
     };
 
+    const mediaReferenceList = mediaReferences.length > 0 && (
+                <ul className="mt-2 grid gap-2">
+                    {mediaReferences.map((item) => (
+                        <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border p-2">
+                            <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
+                            <Button type="text" size="small" icon={<Trash2 className="size-3.5" />} disabled={running} onClick={() => removeMediaReference(item)} aria-label={t("videoWorkbench.removeMedia", { name: item.name })} />
+                            {item.type.startsWith("video/")
+                                ? <video controls preload="metadata" src={item.url} className="max-h-28 w-full rounded" aria-label={item.name} />
+                                : <audio controls preload="metadata" src={item.url} className="w-full" aria-label={item.name} />}
+                        </li>
+                    ))}
+                </ul>
+    );
+
     return (
         <div className="flex h-full flex-col overflow-hidden bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
             <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[320px_minmax(0,1fr)]">
@@ -376,10 +445,11 @@ export default function VideoPage() {
                     <LogPanel logs={logs} selectedLogIds={selectedLogIds} activeLogId={previewLog?.id} onSelectedLogIdsChange={setSelectedLogIds} onCreateSession={createSession} onDeleteSelected={() => setDeleteConfirmOpen(true)} onPreviewLog={previewGenerationLog} />
                 </aside>
 
-                <section className="grid gap-3 lg:min-h-0 lg:overflow-hidden xl:grid-cols-[420px_minmax(0,1fr)]">
+                <section className={`grid gap-3 lg:min-h-0 lg:overflow-hidden ${seedanceComposer ? "xl:grid-cols-[minmax(0,3fr)_minmax(260px,2fr)]" : "xl:grid-cols-[420px_minmax(0,1fr)]"}`}>
                     <div className="thin-scrollbar flex flex-col rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto">
                         <div className="flex items-start justify-between gap-3">
                             <h1 className="text-2xl font-semibold text-stone-950 dark:text-stone-100">{t("videoWorkbench.title")}</h1>
+                            <VoiceDubbing />
                             <div className="flex shrink-0 gap-2 lg:hidden">
                                 <Button icon={<History className="size-4" />} onClick={() => setLogsOpen(true)}>
                                     {t("workbench.logs")}
@@ -390,8 +460,18 @@ export default function VideoPage() {
                             </div>
                         </div>
 
-                        <div className="mt-6 space-y-5">
-                            <div>
+                        <div className="mt-6 flex flex-col gap-5">
+                            {seedanceComposer && (
+                                <details className="order-first rounded-xl border border-border bg-background p-3 text-sm sm:p-4">
+                                    <summary className="cursor-pointer font-medium">{t("videoWorkbench.seedanceReferenceCopyTitle")}</summary>
+                                    <p className="mt-2 leading-relaxed text-muted-foreground">{t("videoWorkbench.seedanceReferenceCopyNote")}</p>
+                                    <div lang="zh-CN" className="mt-3 space-y-2 border-l border-border pl-3 leading-relaxed">
+                                        <p><strong>SD 2.5 满血版的按秒计费版：</strong>能力、素材、画质与按 token 版完全一致，价格按「时长秒数 × 档位单价」下单即扣清、不多退少补。带参考视频时按含视频档计费，并另收参考视频费（参考视频不足成片时长 2/3 的按 2/3 计）。需明确选择视频时长（4～30 秒）。上传真人照片、真人视频无需人像认证。</p>
+                                        <p>描述你想要的画面、运动和氛围，并明确选择视频时长（按秒计费）。上传参考图 / 参考视频 / 参考音频即为参考生 / 全能参考；什么都不传就是文生视频。输入 @ 可引用已上传的素材（没上传就不会弹）。</p>
+                                    </div>
+                                </details>
+                            )}
+                            <div className={seedanceComposer ? "order-2 min-w-0 rounded-xl border border-border bg-background p-3 sm:p-4" : undefined}>
                                 <div className="mb-2 flex items-center justify-between gap-3">
                                     <span className="text-base font-semibold">{t("workbench.prompt")}</span>
                                     <div className="flex gap-2">
@@ -403,21 +483,60 @@ export default function VideoPage() {
                                         </Button>
                                     </div>
                                 </div>
-                                <Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={7} placeholder={t("videoWorkbench.promptPlaceholder")} />
+                                <Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={seedanceComposer ? 8 : 7} variant={seedanceComposer ? "borderless" : "outlined"} placeholder={t(seedanceComposer ? "videoWorkbench.seedancePrompt" : "videoWorkbench.promptPlaceholder")} />
+                                {!seedanceComposer && <div className="mt-2 flex flex-wrap gap-2">
+                                    <Button size="small" icon={<Plus className="size-3.5" />} disabled={running} onClick={() => videoInputRef.current?.click()}>
+                                        {t("videoWorkbench.addVideo")}
+                                    </Button>
+                                    <Button size="small" icon={<Plus className="size-3.5" />} disabled={running} onClick={() => audioInputRef.current?.click()}>
+                                        {t("videoWorkbench.addAudio")}
+                                    </Button>
+                                </div>}
+                                {seedanceComposer && (
+                                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                                        <div className="min-w-0 max-w-full">
+                                            <ModelPicker config={effectiveConfig} value={model} onChange={(value) => updateConfig("videoModel", value)} capability="video" onMissingConfig={() => openConfigDialog(false)} />
+                                        </div>
+                                        <Tag className="m-0">{t("videoWorkbench.seedanceOutput")}</Tag>
+                                        <Button className="ml-auto" type="primary" icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || references.length > 0 || mediaReferences.length > 0} onClick={() => void generate()}>
+                                            {t("workbench.generate")}
+                                        </Button>
+                                    </div>
+                                )}
+                                {!seedanceComposer && <>
+                                {mediaReferenceList}
+                                {mediaReferences.length > 0 && isHostedVideoModel(model) && (
+                                    <p className="mt-2 text-sm text-muted-foreground">{t("videoWorkbench.hostedMediaUnavailable")}</p>
+                                )}
+                                </>}
                             </div>
 
-                            <div className="min-w-0">
+                            <div className={seedanceComposer ? "order-1 min-w-0 rounded-xl border border-border bg-background p-3 sm:p-4" : "min-w-0"}>
                                 <div className="mb-2 flex items-center justify-between gap-3">
                                     <span className="text-base font-semibold">{t("videoWorkbench.references")}</span>
                                     <div className="flex gap-2">
                                         <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={() => void addReferencesFromClipboard()}>
                                             {t("workbench.clipboard")}
                                         </Button>
-                                        <Button size="small" icon={<Upload className="size-3.5" />} onClick={() => fileInputRef.current?.click()}>
+                                        {!seedanceComposer && <Button size="small" icon={<Upload className="size-3.5" />} onClick={() => fileInputRef.current?.click()}>
                                             {t("workbench.upload")}
-                                        </Button>
+                                        </Button>}
                                     </div>
                                 </div>
+                                {minimaxFirstFrame && <p className="mb-2 text-sm text-muted-foreground">{t("videoWorkbench.minimaxFirstFrame")}</p>}
+                                {seedanceComposer && (
+                                    <div className="mb-3 flex flex-wrap gap-2">
+                                        <Button type="dashed" icon={<Plus className="size-3.5" />} disabled={running || references.length >= imageReferenceLimit} onClick={() => fileInputRef.current?.click()}>
+                                            {t("videoWorkbench.seedanceImage")} <span className="text-muted-foreground">{references.length}/{imageReferenceLimit}</span>
+                                        </Button>
+                                        <Button type="dashed" icon={<Plus className="size-3.5" />} disabled={running || videoReferenceCount >= SEEDANCE_REFERENCE_LIMITS.video} onClick={() => videoInputRef.current?.click()}>
+                                            {t("videoWorkbench.seedanceVideo")} <span className="text-muted-foreground">{videoReferenceCount}/{SEEDANCE_REFERENCE_LIMITS.video}</span>
+                                        </Button>
+                                        <Button type="dashed" icon={<Plus className="size-3.5" />} disabled={running || audioReferenceCount >= SEEDANCE_REFERENCE_LIMITS.audio} onClick={() => audioInputRef.current?.click()}>
+                                            {t("videoWorkbench.seedanceAudio")} <span className="text-muted-foreground">{audioReferenceCount}/{SEEDANCE_REFERENCE_LIMITS.audio}</span>
+                                        </Button>
+                                    </div>
+                                )}
                                 <div
                                     className={`hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed p-2 pb-3 overscroll-x-contain transition-colors ${referenceDragTarget ? "border-stone-900 bg-stone-100/80 dark:border-stone-100 dark:bg-stone-900/80" : "border-stone-300 dark:border-stone-700"}`}
                                     onDragEnter={handleReferenceDragEnter}
@@ -440,27 +559,29 @@ export default function VideoPage() {
                                     ))}
                                     {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">{referenceDragTarget ? t("videoWorkbench.dropReferences") : t("videoWorkbench.noImages")}</div> : null}
                                 </div>
+                                {seedanceComposer && mediaReferenceList}
+                                {seedanceComposer && <p className="mt-2 text-sm text-muted-foreground">{t("videoWorkbench.seedanceReferencesHint")}</p>}
                             </div>
 
-                            <div className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm dark:border-stone-800 dark:bg-stone-900 sm:hidden">
+                            {!seedanceComposer && <div className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm dark:border-stone-800 dark:bg-stone-900 sm:hidden">
                                 <span className="truncate text-stone-500 dark:text-stone-400">
                                     {modelOptionLabel(effectiveConfig, model)} · {normalizeResolution(effectiveConfig.vquality)}p · {videoSizeLabel(effectiveConfig.size)} · {normalizeVideoSeconds(effectiveConfig.videoSeconds)}s · {videoModeLabel(effectiveConfig.videoMode)}
                                 </span>
                                 <Button size="small" type="text" icon={<SlidersHorizontal className="size-4" />} onClick={() => setSettingsOpen(true)}>
                                     {t("workbench.adjust")}
                                 </Button>
-                            </div>
+                            </div>}
 
-                            <div className="hidden gap-4 sm:grid sm:grid-cols-2">
+                            {!seedanceComposer && <div className="hidden gap-4 sm:grid sm:grid-cols-2">
                                 <GenerationSettings config={effectiveConfig} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
-                            </div>
+                            </div>}
                         </div>
 
-                        <div className="mt-auto pt-6">
+                        {!seedanceComposer && <div className="mt-auto pt-6">
                             <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={() => void generate()}>
                                 {t("workbench.generate")}
                             </Button>
-                        </div>
+                        </div>}
                     </div>
 
                     <div className="thin-scrollbar rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto lg:p-5">
@@ -492,6 +613,14 @@ export default function VideoPage() {
                     event.target.value = "";
                 }}
             />
+            <input ref={videoInputRef} type="file" accept="video/*" multiple className="hidden" onChange={(event) => {
+                addMediaReferences(event.currentTarget.files, "video");
+                event.currentTarget.value = "";
+            }} />
+            <input ref={audioInputRef} type="file" accept="audio/*" multiple className="hidden" onChange={(event) => {
+                addMediaReferences(event.currentTarget.files, "audio");
+                event.currentTarget.value = "";
+            }} />
             <Drawer title={t("workbench.logs")} placement="bottom" size="large" open={logsOpen} onClose={() => setLogsOpen(false)}>
                 <LogPanel logs={logs} selectedLogIds={selectedLogIds} activeLogId={previewLog?.id} onSelectedLogIdsChange={setSelectedLogIds} onCreateSession={createSession} onDeleteSelected={() => setDeleteConfirmOpen(true)} onPreviewLog={previewGenerationLog} />
             </Drawer>

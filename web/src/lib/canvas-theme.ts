@@ -32,7 +32,7 @@ export const canvasThemes = {
     },
     dark: {
         canvas: {
-            background: "#181715",
+            background: "#0f172a",
             dot: "rgba(245,245,244,.24)",
             line: "rgba(245,245,244,.10)",
             selectionStroke: "#fafaf9",
@@ -40,9 +40,9 @@ export const canvasThemes = {
         },
         node: {
             label: "#d6d3d1",
-            fill: "#292524",
-            panel: "#1f1d1a",
-            stroke: "#44403c",
+            fill: "#1e293b",
+            panel: "#172237",
+            stroke: "#334155",
             activeStroke: "#fafaf9",
             placeholder: "#a8a29e",
             text: "#f5f5f4",
@@ -50,11 +50,11 @@ export const canvasThemes = {
             faint: "#78716c",
         },
         toolbar: {
-            panel: "rgba(31,29,26,.96)",
-            border: "#44403c",
+            panel: "rgba(23,34,55,.96)",
+            border: "#334155",
             item: "#d6d3d1",
-            itemHover: "#292524",
-            activeBg: "#3a3631",
+            itemHover: "#1e293b",
+            activeBg: "#263653",
             activeText: "#f5f5f4",
         },
     },

@@ -23,14 +23,22 @@ export default async function handler(req, res) {
             if (!prompt || prompt.length > 4000) {
                 return res.status(400).json({ error: "请输入 1 至 4000 字符的提示词。" });
             }
-            const ratio = req.body.ratio === "9:16" ? "9:16" : "16:9";
+            const firstFrame = req.body.firstFrame;
+            if (firstFrame !== undefined && !isFirstFrameDataUrl(firstFrame)) {
+                return res.status(400).json({ error: "H3 首帧请使用不超过 3 MB 的 JPG 或 PNG 图片。" });
+            }
+            const ratio = firstFrame ? "adaptive" : req.body.ratio === "9:16" ? "9:16" : "16:9";
+            const content = [{ type: "text", text: prompt }];
+            if (firstFrame) {
+                content.push({ type: "image_url", image_url: { url: firstFrame }, role: "first_frame" });
+            }
             const response = await fetch(`${baseUrl}/video_generation`, {
                 method: "POST",
                 headers,
                 signal: AbortSignal.timeout(15000),
                 body: JSON.stringify({
                     model: "MiniMax-H3",
-                    content: [{ type: "text", text: prompt }],
+                    content,
                     duration: 5,
                     resolution: "768P",
                     ratio,
@@ -71,6 +79,12 @@ export default async function handler(req, res) {
     } catch {
         return res.status(502).json({ error: "无法连接 MiniMax 国内站或读取响应，请稍后重试。" });
     }
+}
+
+function isFirstFrameDataUrl(url) {
+    if (typeof url !== "string" || url.length > 4 * 1024 * 1024 + 32) return false;
+    const match = /^data:image\/(?:jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+    return Boolean(match && match[1].length % 4 === 0 && Buffer.byteLength(match[1], "base64") <= 3 * 1024 * 1024);
 }
 
 function upstreamError(res, response, data) {

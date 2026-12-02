@@ -18,7 +18,7 @@ const neutral = {
         primary: "#fafafa",
         primaryHover: "#ffffff",
         primaryText: "#171717",
-        elevatedBg: "#1c1917",
+        elevatedBg: "#1e293b",
         itemHoverBg: "rgba(250, 250, 249, 0.08)",
         itemSelectedBg: "rgba(250, 250, 249, 0.12)",
         itemSelectedHoverBg: "rgba(250, 250, 249, 0.16)",
@@ -42,6 +42,7 @@ export function getAntThemeConfig(dark: boolean): ThemeConfig {
             colorLinkActive: color.primary,
             colorTextLightSolid: color.primaryText,
             colorBgElevated: color.elevatedBg,
+            ...(dark ? { colorBgBase: "#0f172a", colorBgContainer: "#172237", colorBgLayout: "#0f172a", colorBorder: "#334155" } : {}),
             controlItemBgHover: color.itemHoverBg,
             controlItemBgActive: color.itemSelectedBg,
             controlItemBgActiveHover: color.itemSelectedHoverBg,
@@ -50,8 +51,14 @@ export function getAntThemeConfig(dark: boolean): ThemeConfig {
             Button: {
                 primaryShadow: "none",
             },
+            Modal: {
+                contentBg: color.elevatedBg,
+                headerBg: color.elevatedBg,
+                footerBg: color.elevatedBg,
+            },
             Dropdown: {
                 colorBgElevated: color.elevatedBg,
+            ...(dark ? { colorBgBase: "#0f172a", colorBgContainer: "#172237", colorBgLayout: "#0f172a", colorBorder: "#334155" } : {}),
                 colorText: color.itemText,
                 controlItemBgHover: color.itemHoverBg,
                 controlItemBgActive: color.itemSelectedBg,
