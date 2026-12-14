@@ -340,6 +340,7 @@ export default {
     },
     navigation: {
         voice: "Voice Studio",
+        commerce: "Commerce Studio",
         novel: "Novel Studio",
         canvas: "My Canvases",
         image: "Image Studio",

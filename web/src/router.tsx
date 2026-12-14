@@ -12,6 +12,7 @@ import NotFound from "@/pages/not-found";
 import NovelPage from "@/pages/novel";
 import PromptsPage from "@/pages/prompts";
 import VideoPage from "@/pages/video";
+import CommercePage from "@/pages/commerce";
 import VoicePage from "@/pages/voice";
 
 export const router = createBrowserRouter([
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
             { path: "/image", element: <ImagePage /> },
             { path: "/video", element: <VideoPage /> },
             { path: "/voice", element: <VoicePage /> },
+            { path: "/commerce", element: <CommercePage /> },
             { path: "/novel", element: <NovelPage /> },
             { path: "/assets", element: <AssetsPage /> },
             { path: "/prompts", element: <PromptsPage /> },

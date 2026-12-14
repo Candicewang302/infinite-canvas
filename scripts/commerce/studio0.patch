@@ -1,0 +1,29 @@
+diff --git a/src/app/globals.css b/src/app/globals.css
+index f531c72..8c675df 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -51,3 +51,11 @@ body {
+   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+   animation: shimmer 1.6s infinite;
+ }
++
++:root { color-scheme: dark; }
++body, main, .bg-neutral-50, .bg-gray-50, .bg-slate-50 { background: #0f172a; color: #f1f5f9; }
++.bg-white, [class*="bg-white/"], .bg-neutral-100, .bg-gray-100, .bg-slate-100, input, textarea, select { background-color: #17243b; color: #f1f5f9; }
++:is(.text-neutral-950,.text-neutral-900,.text-neutral-800,.text-neutral-700,.text-gray-900,.text-gray-800,.text-gray-700,.text-slate-900,.text-slate-800,.text-black) {color:#f1f5f9}
++:is(.text-neutral-600,.text-neutral-500,.text-gray-600,.text-gray-500,.text-slate-600,.text-slate-500) {color:#b6c5dc}
++[class*="border-neutral-"],[class*="border-gray-"],[class*="border-slate-"] {border-color:#334155}
++body [class*="hover:bg-neutral-"]:hover,body [class*="hover:bg-gray-"]:hover {background-color:#263752}
+diff --git a/src/app/layout.tsx b/src/app/layout.tsx
+index b69e6e6..ffeec09 100644
+--- a/src/app/layout.tsx
++++ b/src/app/layout.tsx
+@@ -23,7 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
+   const session = await getServerSession(authOptions).catch(() => null);
+   // 从 cookie 读用户语言,SSR 就渲染对应语言,并传给 client 作首帧初始值 → 语言层 SSR/client 一致。
+   const localeCookie = cookies().get('locale')?.value;
+-  const initialLocale = ((LOCALES as readonly string[]).includes(localeCookie || '') ? localeCookie : 'en') as Locale;
++  const initialLocale = ((LOCALES as readonly string[]).includes(localeCookie || '') ? localeCookie : 'zh') as Locale;
+   return (
+     <html lang={initialLocale}>
+       <head>

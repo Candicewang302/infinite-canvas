@@ -21,7 +21,7 @@ export function getOriginalNovelPage(path: string | null) {
     const upstream = import.meta.env.VITE_NOVEL_STUDIO_URL?.trim().replace(/\/+$/, "") || (local ? "http://127.0.0.1:5173" : "");
     const entry = groups.flatMap(({ items }) => [...items]).find(([, route]) => route === path);
     if (!upstream || !entry) return null;
-    const url = new URL(upstream + entry[1]);
+    const url = new URL(upstream + entry[1], window.location.origin);
     if (local && ["127.0.0.1", "localhost"].includes(url.hostname)) {
         url.searchParams.set("idealLayoutPreview", "1");
         url.searchParams.set("idealTheme", "navy");

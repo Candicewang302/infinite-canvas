@@ -340,6 +340,7 @@ export default {
     },
     navigation: {
         voice: "声音创作平台",
+        commerce: "电商创作台",
         novel: "小说创作台",
         canvas: "我的画布",
         image: "生图工作台",

@@ -1,0 +1,39 @@
+diff --git a/app/globals.css b/app/globals.css
+index f4e531a..2ed58b5 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -257 +257,16 @@ textarea:disabled {
+ }
++
++html.dark {
++  --background: 222 47% 11%;
++  --foreground: 210 40% 96%;
++  --card: 220 44% 16%;
++  --popover: 220 42% 17%;
++  --secondary: 218 38% 21%;
++  --accent: 217 36% 24%;
++  --muted: 219 37% 19%;
++  --muted-foreground: 215 22% 73%;
++  --border: 215 25% 27%;
++  --input: 215 25% 34%;
++  --primary: 199 94% 76%;
++  --primary-foreground: 222 47% 11%;
++}
+diff --git a/components/layout/theme-script.tsx b/components/layout/theme-script.tsx
+index 8a6b1a4..2895e38 100644
+--- a/components/layout/theme-script.tsx
++++ b/components/layout/theme-script.tsx
+@@ -9,3 +9,3 @@ export function ThemeScript() {
+           ? stored
+-          : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
++          : 'dark';
+         var root = document.documentElement;
+diff --git a/components/layout/theme-toggle.tsx b/components/layout/theme-toggle.tsx
+index a8f17f8..101f8c9 100644
+--- a/components/layout/theme-toggle.tsx
++++ b/components/layout/theme-toggle.tsx
+@@ -30,3 +30,3 @@ function resolveTheme(): ThemeMode {
+ 
+-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
++  return "dark";
+ }

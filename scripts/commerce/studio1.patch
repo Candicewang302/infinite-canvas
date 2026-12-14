@@ -1,0 +1,13 @@
+diff --git a/src/app/globals.css b/src/app/globals.css
+index 2cab156..f678688 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -171 +171,8 @@
+ .cf-theme-button:hover { color:var(--foreground); background:var(--muted); }
++
++html.dark {
++  --background: #0f172a; --foreground: #f1f5f9; --card: #152139; --card-foreground: #f1f5f9;
++  --popover: #17243b; --popover-foreground: #f1f5f9; --border: #334155; --input: #425570;
++  --muted: #22314a; --muted-foreground: #a5b4c9; --sidebar: #131d31;
++  --sidebar-border: #334155; --sidebar-accent: #263752; --link: #7dd3fc;
++}
