@@ -1,4 +1,8 @@
 export default async function middleware(request) {
+    // Only this endpoint verifies scoped Agent tokens inside its own handler.
+    if (new URL(request.url).pathname === "/api/studio" && request.headers.get("authorization")?.startsWith("Bearer ")) {
+        return new Response(null, { headers: { "x-middleware-next": "1" } });
+    }
     const username = process.env.CANVAS_AUTH_USERNAME;
     const password = process.env.CANVAS_AUTH_PASSWORD;
 

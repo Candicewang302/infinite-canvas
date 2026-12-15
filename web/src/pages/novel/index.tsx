@@ -1,3 +1,6 @@
+import { BrowserStudio } from "./browser-studio";
+import { CloudStudio } from "./cloud-studio";
+import { analyzeChapter } from "@/services/api/studio";
 import { useEffect, useRef, useState } from "react";
 import { App, Button, Input, Modal } from "antd";
 import { BookOpen, FilePenLine } from "lucide-react";
@@ -38,6 +41,21 @@ export default function NovelPage() {
     const iframe = useRef<HTMLIFrameElement>(null);
     const [chapter, setChapter] = useState<Chapter | null>(null);
     const [chapterProgress, setChapterProgress] = useState("");
+    const [license,setLicense] = useState("");
+    const [report,setReport] = useState("");
+    const browserStudio = !getOriginalNovelPage("/") && requestedView !== "adaptation";
+    function selectChapter(value:Chapter) {
+        setReport("");
+        setChapter(value);
+    }
+    async function analyze() {
+        if(!chapter || busy)return;
+        setBusy(true);
+        setChapterProgress("正在分析章节");
+        try { setReport(await analyzeChapter(chapter.source)); }
+        catch(error){ message.error(error instanceof Error ? error.message : "分析失败"); }
+        finally {setBusy(false);setChapterProgress("");}
+    }
     const originalOrigin = originalPage ? new URL(originalPage.url).origin : "";
 
     useEffect(() => {
@@ -47,7 +65,7 @@ export default function NovelPage() {
             const data = event.data;
             if (data?.type !== "ideal:adapt-chapter" || typeof data.chapterId !== "string"
                 || typeof data.title !== "string" || typeof data.source !== "string" || !data.source.trim()) return;
-            setChapter({ chapterId: data.chapterId, title: data.title, source: data.source });
+            selectChapter({ chapterId: data.chapterId, title: data.title, source: data.source });
         };
         window.addEventListener("message", receiveChapter);
         return () => window.removeEventListener("message", receiveChapter);
@@ -147,7 +165,7 @@ export default function NovelPage() {
             const write = async (instruction: string, plan?: string) => {
                 const output = await requestImageQuestion(textConfig, [
                     { role: "system", content: instruction },
-                    { role: "user", content: JSON.stringify({ ...chapter, plan }) },
+                    { role: "user", content: JSON.stringify({ ...chapter, plan, analysis: report || undefined }) },
                 ], () => undefined);
                 if (!output.trim()) throw new Error("文字模型未返回内容。");
                 return output;
@@ -191,26 +209,32 @@ export default function NovelPage() {
 
     return (
         <section className="flex h-full min-h-0 flex-col bg-background">
-            <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2 sm:px-6">
+            <div className="flex max-h-[50vh] shrink-0 flex-wrap items-start gap-3 overflow-auto border-b border-border px-3 py-2 sm:px-6">
                 <nav aria-label="小说工作区" className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1 text-sm font-medium">
-                    {getOriginalNovelPage("/") && <Link to="/novel" aria-current={originalPage ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 ${originalPage ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}><BookOpen aria-hidden="true" className="size-4" />小说工作台</Link>}
-                    <Link to="/novel?view=adaptation" aria-current={!originalPage ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 ${!originalPage ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}><FilePenLine aria-hidden="true" className="size-4" />剧本改编</Link>
+                    <Link to="/novel" aria-current={(originalPage || browserStudio) ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 ${(originalPage || browserStudio) ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}><BookOpen aria-hidden="true" className="size-4" />小说工作台</Link>
+                    <Link to="/novel?view=adaptation" aria-current={!(originalPage || browserStudio) ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 ${!(originalPage || browserStudio) ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}><FilePenLine aria-hidden="true" className="size-4" />剧本改编</Link>
                 </nav>
+                <CloudStudio active={Boolean(license)} onChange={setLicense} />
             </div>
             <Modal title="转成剧本" open={Boolean(chapter)} onCancel={() => setChapter(null)}
                 onOk={() => void adaptChapter()} okText="生成剧本" cancelText={busy ? "生成中" : "取消"}
                 confirmLoading={busy} cancelButtonProps={{ disabled: busy }} closable={!busy} maskClosable={!busy} keyboard={!busy}>
                 <p>来源章节：{chapter?.title}</p>
                 <p>编剧方案：剧本创作工作室</p>
+                {license && <div className="my-3 rounded-lg bg-muted p-3">
+                    <button disabled={busy} className="text-sky-300" onClick={()=>void analyze()}>发送章节到云端 · 五维分析</button>
+                    {report && <p className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap">{report}</p>}
+                    <p className="mt-2 text-xs text-muted-foreground">生成时将正文和已有分析交给你配置的文字模型，可能产生费用。</p>
+                </div>}
                 {chapterProgress && <p role="status">{chapterProgress}</p>}
             </Modal>
-            {originalPage ? (
+            {browserStudio ? <BrowserStudio view={requestedView ?? "/"} onAdapt={selectChapter}/> : originalPage ? (
                 <iframe ref={iframe} title={originalPage.title} src={originalPage.url} className="min-h-0 w-full flex-1 border-0 bg-card" />
             ) : (
         <main className="min-h-0 flex-1 overflow-auto bg-muted/25 px-4 py-6 sm:px-8">
             <div className="mx-auto max-w-6xl">
                 <h1 className="text-2xl font-semibold tracking-tight">剧本改编</h1>
-                {!getOriginalNovelPage("/") && <p className="mt-2 text-sm text-muted-foreground">原版小说工作台服务待配置。你可以在这里导入小说正文并使用剧本改编。</p>}
+                {!getOriginalNovelPage("/") && <p className="mt-2 text-sm text-muted-foreground">浏览器版 · 在这里导入正文或使用文字模型写作。</p>}
                 {project.chapterId && <p className="mt-2 text-sm text-muted-foreground">来源章节：{project.title}</p>}
                 <p className="mt-2 text-sm text-muted-foreground">从灵感写小说，或导入已有正文。改编并确认剧本后，再做资产和分镜。</p>
                 <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -248,6 +272,7 @@ export default function NovelPage() {
                         </nav>
                         <Input.TextArea aria-label={stage.label} rows={18} value={project.outputs[active] || ""} disabled={!ready || busy} placeholder={stage.instruction} onChange={(event) => edit(active, event.target.value)} />
                         <div className="mt-4 flex flex-wrap gap-2">
+                            <Button disabled={!ready || busy || !project.source.trim()} onClick={()=>selectChapter({chapterId:project.chapterId || crypto.randomUUID(),title:project.title||"未命名章节",source:project.source})}>转成剧本</Button>
                             <Button type="primary" loading={busy} disabled={!canGenerate} onClick={() => void generate("adapt")}>生成{stage.label}</Button>
                             <Button disabled={!ready || busy} onClick={async () => { if (await save(project)) message.success("已保存到本机"); }}>保存</Button>
                             {active === "script" && <Button disabled={!ready || busy || !project.outputs.script?.trim() || project.confirmed} onClick={() => void save({ ...project, confirmed: true })}>{project.confirmed ? "剧本已确认" : "确认剧本"}</Button>}

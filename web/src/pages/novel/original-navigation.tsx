@@ -1,5 +1,5 @@
 // Menu labels and order follow the original novel workspace sidebar.
-const groups = [
+export const groups = [
     { title: "创作", items: [
         ["首页", "/"], ["创作向导", "/help"], ["热门题材雷达", "/market-radar"],
         ["小说列表", "/novels"], ["大纲", "/outlines"], ["短剧工作台", "/drama"],
@@ -17,7 +17,7 @@ const groups = [
 ] as const;
 
 export function getOriginalNovelPage(path: string | null) {
-    const local = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    const local = !import.meta.env.VITE_BROWSER_STUDIO && ["127.0.0.1", "localhost"].includes(window.location.hostname);
     const upstream = import.meta.env.VITE_NOVEL_STUDIO_URL?.trim().replace(/\/+$/, "") || (local ? "http://127.0.0.1:5173" : "");
     const entry = groups.flatMap(({ items }) => [...items]).find(([, route]) => route === path);
     if (!upstream || !entry) return null;

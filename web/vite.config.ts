@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -38,6 +39,36 @@ function localPluginsManifest(): Plugin {
     };
 }
 
+// Local-only adapter for the same stateless endpoint used in production.
+function studioDev(): Plugin {
+    return {
+        name: "ideal-studio-local",
+        configureServer(server) {
+            server.middlewares.use("/api/studio", async (req, res, next) => {
+                if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress || "")
+                    || !req.headers.origin || req.headers.origin !== "http://" + req.headers.host) {
+                    res.writeHead(403).end();
+                    return;
+                }
+                try {
+                    const chunks = [];
+                    for await (const chunk of req) chunks.push(chunk);
+                    const publicPath = resolve(homedir(), ".ideal-issuer", "public.txt");
+                    if (!process.env.IDEAL_ISSUER_PUBLIC_KEY && existsSync(publicPath)) {
+                        process.env.IDEAL_ISSUER_PUBLIC_KEY = readFileSync(publicPath, "utf8").trim();
+                    }
+                    const handler = (await server.ssrLoadModule(resolve(webDir, "../api/studio.js"))).handleStudio;
+                    const response = Object.assign(res, {
+                        status(code: number) { res.statusCode = code; return this; },
+                        json(value: unknown) { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(value)); },
+                    });
+                    await handler(Object.assign(req, {body: JSON.parse(Buffer.concat(chunks).toString())}), response);
+                } catch (error) { next(error); }
+            });
+        },
+    };
+}
+
 export default defineConfig({
     server: {
         proxy: {
@@ -48,7 +79,7 @@ export default defineConfig({
         },
     },
     base: process.env.VITE_BASE || "/",
-    plugins: [react(), localPluginsManifest()],
+    plugins: [react(), localPluginsManifest(), studioDev()],
     resolve: {
         alias: {
             "@": resolve(webDir, "src"),
